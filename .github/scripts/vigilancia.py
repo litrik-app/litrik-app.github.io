@@ -142,7 +142,10 @@ def vigilar():
     if not validas:
         print("::error::No hay ninguna direccion valida en el fichero; lo avisa el paso de validar.")
         return 1
-    resultados = {u: probar(u) for u in validas}
+    if os.environ.get("SIMULAR_FALLO") == "true":  # lanzamiento manual, para probar que llega el email
+        resultados = {u: "fallo simulado (lanzamiento manual de prueba)" for u in validas}
+    else:
+        resultados = {u: probar(u) for u in validas}
     for u, fallo in resultados.items():
         print(f"{'OK   ' if fallo is None else 'FALLA'} {u}" + (f"  ->  {fallo}" if fallo else ""))
     alguna_ok = any(f is None for f in resultados.values())

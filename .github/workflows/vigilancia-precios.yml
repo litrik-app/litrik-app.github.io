@@ -18,6 +18,11 @@ on:
     paths:
       - "config/precios.json"
   workflow_dispatch:
+    inputs:
+      simular_fallo:
+        description: "Simular que fallan todas (abre la incidencia para probar el email; la siguiente hora la cierra)"
+        type: boolean
+        default: false
 
 concurrency:
   group: vigilancia-precios
@@ -48,6 +53,7 @@ jobs:
       - run: python3 .github/scripts/vigilancia.py vigilar
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIMULAR_FALLO: ${{ github.event_name == 'workflow_dispatch' && inputs.simular_fallo }}
 
   mantener-activa:
     name: Evitar la desactivacion por inactividad
