@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "ministerio_precios": [
+    "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/",
+    "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/"
+  ]
+}

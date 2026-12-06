@@ -1,0 +1,73 @@
+# Vigilancia del servicio de precios del Ministerio y del fichero config/precios.json.
+# - Cada hora: prueba cada direccion del fichero; si fallan TODAS abre una incidencia (llega por email)
+#   y la cierra sola cuando alguna vuelve a responder.
+# - Cada vez que cambia el fichero: comprueba el formato (mismas reglas que la app).
+# - GitHub desactiva las tareas programadas tras 60 dias sin actividad en un repositorio publico:
+#   si el ultimo commit tiene mas de 30 dias, se sube un commit vacio para que no ocurra.
+name: Vigilancia de precios
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - "config/precios.json"
+      - ".github/**"
+  pull_request:
+    paths:
+      - "config/precios.json"
+  workflow_dispatch:
+
+concurrency:
+  group: vigilancia-precios
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Formato de config/precios.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/vigilancia.py validar
+
+  vigilar:
+    name: Direcciones del Ministerio
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/vigilancia.py vigilar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  mantener-activa:
+    name: Evitar la desactivacion por inactividad
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Commit vacio si el ultimo tiene mas de 30 dias
+        run: |
+          ultimo=$(git log -1 --format=%ct)
+          edad=$(( ($(date +%s) - ultimo) / 86400 ))
+          echo "Ultimo commit hace $edad dias."
+          if [ "$edad" -ge 30 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Vigilancia: mantener activa la tarea programada"
+            git push
+          fi
