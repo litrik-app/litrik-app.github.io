@@ -26,7 +26,7 @@ Reglas (lo demás la app lo ignora):
 3. Pon la dirección nueva la primera de la lista. Deja la antigua debajo si quieres que siga de reserva.
    Cuidado con las comillas y las comas: entre dos direcciones va una coma y detrás de la última no.
 4. Pulsa *Commit changes...*, deja *Commit directly to the main branch* y confirma.
-5. A los pocos minutos, en la pestaña *Actions*, la tarea **Vigilancia de precios** comprueba el fichero: con la
+5. A los pocos minutos, en la pestaña *Actions*, la tarea **Vigilancia de precios** comprueba el formato del fichero: con la
    marca verde está bien. Con la cruz roja, ábrela y lee el error.
 
 ### Desde el móvil (navegador)

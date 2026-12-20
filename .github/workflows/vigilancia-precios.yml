@@ -1,14 +1,14 @@
-# Vigilancia del servicio de precios del Ministerio y del fichero config/precios.json.
-# - Cada hora: prueba cada direccion del fichero; si fallan TODAS abre una incidencia (llega por email)
-#   y la cierra sola cuando alguna vuelve a responder.
-# - Cada vez que cambia el fichero: comprueba el formato (mismas reglas que la app).
-# - GitHub desactiva las tareas programadas tras 60 dias sin actividad en un repositorio publico:
-#   si el ultimo commit tiene mas de 30 dias, se sube un commit vacio para que no ocurra.
+# Comprobación del formato de config/precios.json (mismas reglas que la app).
+# Se ejecuta cuando cambia el fichero (push a main o pull request) y a mano (Run workflow).
+#
+# 1.0.10 (20-12-2026): ya NO se prueba cada hora si el Ministerio responde. Desde el 09-12-2026 los
+# servidores de GitHub no llegan a energia.serviciosmin.gob.es (tiempo agotado) aunque desde España
+# funciona, así que la incidencia automática era una falsa alarma permanente. El aviso de caídas lo da
+# ahora la propia app con un error no fatal en Crashlytics (ver MinisterioOutageReporter en la app).
+# Sin tarea programada tampoco hace falta el commit vacío que evitaba la desactivación a los 60 días.
 name: Vigilancia de precios
 
 on:
-  schedule:
-    - cron: "17 * * * *"
   push:
     branches: [main]
     paths:
@@ -18,15 +18,6 @@ on:
     paths:
       - "config/precios.json"
   workflow_dispatch:
-    inputs:
-      simular_fallo:
-        description: "Simular que fallan todas (abre la incidencia para probar el email; la siguiente hora la cierra)"
-        type: boolean
-        default: false
-
-concurrency:
-  group: vigilancia-precios
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -39,41 +30,3 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 .github/scripts/vigilancia.py validar
-
-  vigilar:
-    name: Direcciones del Ministerio
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 .github/scripts/vigilancia.py vigilar
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SIMULAR_FALLO: ${{ github.event_name == 'workflow_dispatch' && inputs.simular_fallo }}
-
-  mantener-activa:
-    name: Evitar la desactivacion por inactividad
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Commit vacio si el ultimo tiene mas de 30 dias
-        run: |
-          ultimo=$(git log -1 --format=%ct)
-          edad=$(( ($(date +%s) - ultimo) / 86400 ))
-          echo "Ultimo commit hace $edad dias."
-          if [ "$edad" -ge 30 ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit --allow-empty -m "Vigilancia: mantener activa la tarea programada"
-            git push
-          fi

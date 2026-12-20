@@ -1,25 +1,19 @@
-"""Vigilancia de config/precios.json (web de Litrik).
+"""Comprobacion de config/precios.json (web de Litrik).
 
   python3 .github/scripts/vigilancia.py validar   -> comprueba el formato (falla si hay algo mal)
-  python3 .github/scripts/vigilancia.py vigilar   -> prueba cada direccion y abre/cierra la incidencia
 
-Las reglas de validar son las mismas que aplica la app (MinisterioEndpoints.isAllowed).
+Las reglas son las mismas que aplica la app (MinisterioEndpoints.isAllowed).
 Solo usa la biblioteca estandar de Python.
+
+1.0.10 (20-12-2026): quitada la prueba horaria de las direcciones ("vigilar"): los servidores de
+GitHub no llegan al Ministerio. El aviso de caidas lo da la app (Crashlytics).
 """
 import json
-import os
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 FICHERO = "config/precios.json"
 MAX_BYTES = 16 * 1024
-CONSULTA = "EstacionesTerrestres/FiltroProvinciaProducto/28/1"  # Madrid, gasolina 95: unos cientos de KB
-TIEMPO_MAX = 60
-TITULO = "El servicio de precios del Ministerio no responde"
-ETIQUETA = "vigilancia-precios"
-AVISAR_A = "Alexitu24"
 
 
 def error_de_direccion(url):
@@ -97,101 +91,9 @@ def validar():
     return 0
 
 
-def probar(base):
-    """None si responde 200 con ResultadoConsulta OK; si no, el motivo."""
-    req = urllib.request.Request(base + CONSULTA, headers={
-        "Accept": "application/json",
-        "User-Agent": "litrik-vigilancia (GitHub Actions)",
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=TIEMPO_MAX) as r:
-            codigo = r.status
-            cuerpo = r.read()
-    except urllib.error.HTTPError as e:
-        return f"HTTP {e.code}"
-    except Exception as e:  # tiempo agotado, DNS, SSL, conexion...
-        return f"{type(e).__name__}: {e}"
-    if codigo != 200:
-        return f"HTTP {codigo}"
-    try:
-        doc = json.loads(cuerpo.decode("utf-8-sig"))
-    except Exception:
-        return "HTTP 200 pero la respuesta no es JSON"
-    resultado = doc.get("ResultadoConsulta") if isinstance(doc, dict) else None
-    if resultado != "OK":
-        return f"HTTP 200 pero ResultadoConsulta = {resultado!r}"
-    return None
-
-
-def api(metodo, ruta, cuerpo=None):
-    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}{ruta}"
-    datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
-    req = urllib.request.Request(url, data=datos, method=metodo, headers={
-        "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "Content-Type": "application/json",
-    })
-    with urllib.request.urlopen(req, timeout=30) as r:
-        texto = r.read()
-        return json.loads(texto) if texto else None
-
-
-def vigilar():
-    validas, errores = leer_y_validar()
-    if not validas:
-        print("::error::No hay ninguna direccion valida en el fichero; lo avisa el paso de validar.")
-        return 1
-    if os.environ.get("SIMULAR_FALLO") == "true":  # lanzamiento manual, para probar que llega el email
-        resultados = {u: "fallo simulado (lanzamiento manual de prueba)" for u in validas}
-    else:
-        resultados = {u: probar(u) for u in validas}
-    for u, fallo in resultados.items():
-        print(f"{'OK   ' if fallo is None else 'FALLA'} {u}" + (f"  ->  {fallo}" if fallo else ""))
-    alguna_ok = any(f is None for f in resultados.values())
-
-    abiertas = api("GET", f"/issues?state=open&labels={ETIQUETA}&per_page=10") or []
-    abiertas = [i for i in abiertas if "pull_request" not in i]
-    ejecucion = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
-                 f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}")
-    detalle = "\n".join(f"- `{u}` → {'responde bien' if f is None else f}" for u, f in resultados.items())
-
-    if alguna_ok:
-        for issue in abiertas:
-            api("POST", f"/issues/{issue['number']}/comments", {
-                "body": f"Vuelve a funcionar:\n\n{detalle}\n\n[Comprobación]({ejecucion}). Se cierra sola."})
-            api("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed"})
-            print(f"Incidencia #{issue['number']} cerrada.")
-        return 0
-
-    if abiertas:
-        print(f"Siguen fallando todas; la incidencia #{abiertas[0]['number']} ya esta abierta.")
-        return 0
-    cuerpo = (
-        f"@{AVISAR_A} Fallan **todas** las direcciones de `config/precios.json` con la consulta "
-        f"`{CONSULTA}`:\n\n{detalle}\n\n"
-        "La app sigue enseñando los últimos precios guardados, pero no puede actualizarlos.\n\n"
-        "Qué hacer: guía «Qué hacer si el Ministerio cambia la dirección» "
-        "(`play-store/guia-cambio-direccion-ministerio.md` en el repositorio de la app) y "
-        f"[config/README.md](https://github.com/{os.environ['GITHUB_REPOSITORY']}/blob/main/config/README.md).\n\n"
-        f"[Comprobación]({ejecucion}). Esta incidencia se cierra sola cuando alguna dirección vuelva a responder."
-    )
-    try:  # la etiqueta, por si aun no existe
-        api("POST", "/labels", {"name": ETIQUETA, "color": "d93f0b",
-                                "description": "Fallo del servicio de precios (vigilancia automatica)"})
-    except urllib.error.HTTPError as e:
-        if e.code != 422:  # 422 = ya existe
-            raise
-    nueva = api("POST", "/issues", {"title": TITULO, "body": cuerpo, "labels": [ETIQUETA], "assignees": [AVISAR_A]})
-    print(f"Abierta la incidencia #{nueva['number']}.")
-    return 0
-
-
 if __name__ == "__main__":
     modo = sys.argv[1] if len(sys.argv) > 1 else ""
     if modo == "validar":
         sys.exit(validar())
-    if modo == "vigilar":
-        sys.exit(vigilar())
     print(__doc__)
     sys.exit(2)
